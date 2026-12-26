@@ -302,20 +302,6 @@ export class AuthService {
    * Reset password
    */
   async resetPassword(token: string, newPassword: string) {
-    const user = await prisma.user.findFirst({
-      where: {
-        passwordResetToken: token,
-      },
-    });
-
-    if (!user) {
-      throw new AppError(
-        "Invalid or expired reset token",
-        "INVALID_TOKEN",
-        400
-      );
-    }
-
     const passwordValidation = isValidPassword(newPassword);
     if (!passwordValidation.valid) {
       throw new ValidationError("Invalid password", {
@@ -325,14 +311,27 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(newPassword, 12);
 
-    await prisma.user.update({
-      where: { id: user.id },
+    const updated = await prisma.user.updateMany({
+      where: {
+        passwordResetToken: token,
+        passwordResetExpires: { gt: new Date() },
+      },
       data: {
         passwordHash,
+        passwordResetToken: null,
+        passwordResetExpires: null,
         failedLoginAttempts: 0,
         lockedUntil: null,
       },
     });
+
+    if (updated.count !== 1) {
+      throw new AppError(
+        "Invalid or expired reset token",
+        "INVALID_TOKEN",
+        400
+      );
+    }
 
     return { reset: true };
   }

@@ -1,13 +1,14 @@
 import prisma from '@/lib/utils/prisma';
 import { NotificationService } from '@/lib/notifications/notification-service';
+import { EmailService as DirectEmailService } from '@/services/email-service';
 
 export class EmailService {
   private notificationService: NotificationService;
-  private appUrl: string;
+  private directEmailService: DirectEmailService;
 
   constructor() {
     this.notificationService = new NotificationService();
-    this.appUrl = process.env.NEXT_PUBLIC_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
+    this.directEmailService = new DirectEmailService();
   }
 
   async sendPaymentConfirmation(userId: string, paymentData: {
@@ -45,18 +46,8 @@ export class EmailService {
   }
 
   async sendPasswordResetEmail(userId: string, token: string) {
-    const resetLink = `${this.appUrl}/auth/reset-password?token=${token}`;
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true, email: true } });
-    
-    await this.notificationService.send({
-      userId,
-      type: 'PASSWORD_RESET',
-      title: 'Reset Your Password',
-      message: `Hi ${user?.fullName || 'there'},<br><br>You requested a password reset. Click the link below to create a new password:<br><br><a href="${resetLink}" style="display:inline-block;background:#DC2626;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Reset Password</a><br><br>This link expires in 1 hour. If you didn't request this, please ignore this email.<br><br>— The StudyHub Team`,
-      channel: ['EMAIL'],
-      priority: 'high',
-      metadata: { resetLink, token, template: 'password-reset' },
-    });
+    const sent = await this.directEmailService.sendPasswordResetEmail(userId, token);
+    if (!sent) throw new Error('Failed to send password reset email');
   }
 
   async sendWelcomeEmail(userId: string, role: string) {
@@ -73,17 +64,8 @@ export class EmailService {
   }
 
   async sendVerificationEmail(userId: string, token: string) {
-    const verificationLink = `${this.appUrl}/auth/verify-email?token=${token}`;
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
-    await this.notificationService.send({
-      userId,
-      type: 'ACCOUNT_VERIFICATION',
-      title: 'Verify Your Email Address',
-      message: `Hi ${user?.fullName || 'there'}, please verify your email address to complete your registration.`,
-      channel: ['EMAIL'],
-      priority: 'high',
-      metadata: { verificationLink, token, template: 'account-verification' },
-    });
+    const sent = await this.directEmailService.sendVerificationEmail(userId, token);
+    if (!sent) throw new Error('Failed to send verification email');
   }
 
   async sendSubscriptionReceipt(userId: string, subscriptionData: {

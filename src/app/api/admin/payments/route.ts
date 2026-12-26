@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import { paymentService } from '@/lib/payments/payment-service';
 import prisma from '@/lib/utils/prisma';
+import type { Prisma } from '@prisma/client';
 
 export async function GET(req: Request) {
   try {
@@ -14,8 +15,19 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type'); // 'pending' | 'manual'
+    const pageValue = searchParams.get('page') ?? '1';
+    const limitValue = searchParams.get('limit') ?? '50';
+    if (!/^[1-9]\d*$/.test(pageValue) || !/^[1-9]\d*$/.test(limitValue)) {
+      return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
+    }
+    const page = Number(pageValue);
+    const limit = Number(limitValue);
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || limit > 50 || skip > 2147483647) {
+      return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 });
+    }
 
-    let whereClause: any = {
+    const whereClause: Prisma.TransactionWhereInput = {
       status: 'PENDING',
     };
 
@@ -25,36 +37,42 @@ export async function GET(req: Request) {
       whereClause.paymentMethod = { not: 'MANUAL_PAYMENT' };
     }
 
-    const pending = await prisma.transaction.findMany({
-      where: whereClause,
-      include: {
-        user: {
-          select: {
-            fullName: true,
-            email: true,
-            phone: true,
+    const [pending, total] = await Promise.all([
+      prisma.transaction.findMany({
+        where: whereClause,
+        include: {
+          user: {
+            select: {
+              fullName: true,
+              email: true,
+              phone: true,
+            },
+          },
+          course: {
+            select: {
+              id: true,
+              title: true,
+              price: true,
+            },
           },
         },
-        course: {
-          select: {
-            id: true,
-            title: true,
-            price: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      prisma.transaction.count({ where: whereClause }),
+    ]);
 
     return NextResponse.json({
       success: true,
       data: pending,
       count: pending.length,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error('Failed to fetch pending payments:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch pending payments' },
+      { error: 'Failed to fetch pending payments' },
       { status: 500 }
     );
   }

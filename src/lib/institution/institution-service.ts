@@ -3,6 +3,7 @@ import { AppError, NotFoundError } from '@/lib/utils/errors';
 import bcrypt from 'bcryptjs';
 import { emailService } from '@/services/email-service';
 import { generateVerificationToken } from '@/utils/helpers';
+import { randomUUID } from 'crypto';
 
 export class InstitutionService {
   async getInstitutionByUserId(userId: string) {
@@ -221,15 +222,81 @@ export class InstitutionService {
   }
 
   async deleteStudent(institutionId: string, studentId: string) {
-    const student = await prisma.student.findFirst({
-      where: { id: studentId, institutionId },
-    });
-    if (!student) throw new NotFoundError('Student');
+    if (!institutionId) throw new AppError('Institution is required', 'FORBIDDEN', 403);
 
-    // Delete user (will cascade delete student record)
-    await prisma.user.delete({
-      where: { id: student.userId },
-    });
+    await prisma.$transaction(async (tx) => {
+      const student = await tx.student.findFirst({
+        where: { id: studentId, institutionId },
+        include: {
+          user: {
+            select: {
+              role: true, schoolAdmin: true, instructor: true,
+              corporateClient: true, parent: true,
+            },
+          },
+        },
+      });
+      if (!student) throw new NotFoundError('Student');
+      if (student.user.role !== 'STUDENT' || student.user.schoolAdmin ||
+          student.user.instructor || student.user.corporateClient || student.user.parent) {
+        throw new AppError('This account has another role and cannot be deleted by a school administrator', 'FORBIDDEN', 403);
+      }
+
+      const userId = student.userId;
+      const [threadCount, postCount] = await Promise.all([
+        tx.forumThread.count({ where: { authorId: userId } }),
+        tx.forumPost.count({ where: { authorId: userId } }),
+      ]);
+      if (threadCount || postCount) {
+        const anonymous = await tx.user.create({
+          data: {
+            email: `deleted-${randomUUID()}@invalid.invalid`,
+            fullName: 'Deleted user',
+            role: 'STUDENT',
+            passwordHash: '!',
+            lockedUntil: new Date('9999-12-31T23:59:59.999Z'),
+          },
+        });
+        await tx.forumThread.updateMany({
+          where: { authorId: userId },
+          data: { authorId: anonymous.id, title: '[Deleted]', content: '[Deleted]', tags: [] },
+        });
+        await tx.forumPost.updateMany({
+          where: { authorId: userId },
+          data: { authorId: anonymous.id, content: '[Deleted]' },
+        });
+      }
+
+      await tx.parentLink.deleteMany({ where: { studentId } });
+      await tx.courseReview.deleteMany({ where: { studentId } });
+      await tx.instructorRating.deleteMany({ where: { studentId } });
+      await tx.assignmentSubmission.deleteMany({ where: { studentId } });
+      await tx.studentExperiment.deleteMany({ where: { studentId } });
+      await tx.studentBadge.deleteMany({ where: { studentId } });
+      await tx.virtualLabAttempt.deleteMany({ where: { studentId } });
+      await tx.aIConversation.deleteMany({ where: { studentId } });
+      await tx.jobApplication.deleteMany({ where: { studentId } });
+      await tx.enrollment.deleteMany({ where: { studentId } });
+      await tx.certificate.deleteMany({ where: { studentId } });
+      await tx.examAttempt.deleteMany({ where: { studentId } });
+      await tx.student.delete({ where: { id: studentId } });
+
+      await tx.referral.deleteMany({ where: { OR: [{ referrerId: userId }, { referredId: userId }] } });
+      await tx.supportResponse.deleteMany({ where: { userId } });
+      await tx.auditLog.deleteMany({ where: { adminId: userId } });
+      await tx.eventRegistration.deleteMany({ where: { userId } });
+      await tx.eventRegistration.updateMany({ where: { transaction: { userId } }, data: { transactionId: null } });
+      await tx.invoice.updateMany({ where: { transaction: { userId } }, data: { transactionId: null } });
+      await tx.transaction.updateMany({ where: { subscription: { userId } }, data: { subscriptionId: null } });
+      await tx.transaction.deleteMany({ where: { userId } });
+      await tx.paymentTransaction.deleteMany({ where: { userId } });
+      await tx.visitorLog.updateMany({ where: { userId }, data: { userId: null } });
+      await tx.user.delete({ where: { id: userId } });
+      await tx.institution.updateMany({
+        where: { id: institutionId, currentStudents: { gt: 0 } },
+        data: { currentStudents: { decrement: 1 } },
+      });
+    }, { isolationLevel: 'Serializable', timeout: 30000 });
 
     return { success: true };
   }

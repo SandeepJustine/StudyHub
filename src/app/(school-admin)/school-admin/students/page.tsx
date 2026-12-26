@@ -127,7 +127,7 @@ export default function SchoolAdminStudentsPage() {
   };
 
   const handleDeleteStudent = async (student: Student) => {
-    if (!confirm(`Are you sure you want to delete ${student.name}?`)) return;
+    if (!confirm(`Permanently delete ${student.name}'s account and associated records? This cannot be undone. Their forum contributions will be anonymized.`)) return;
     try {
       const res = await fetch(`/api/institutions/students/${student.id}`, {
         method: 'DELETE',

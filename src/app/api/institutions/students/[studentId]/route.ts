@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import { InstitutionService } from '@/lib/institution/institution-service';
+import { AppError } from '@/lib/utils/errors';
 
 const institutionService = new InstitutionService();
 
@@ -53,19 +54,22 @@ export async function PUT(req: Request, { params }: { params: Promise<{ studentI
 export async function DELETE(req: Request, { params }: { params: Promise<{ studentId: string }> }) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN') {
+    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN' || !session.user.institutionId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const { studentId } = await params;
     await institutionService.deleteStudent(
-      session.user.institutionId!,
+      session.user.institutionId,
       studentId
     );
 
     return NextResponse.json({ success: true, message: 'Student deleted successfully' });
-  } catch (error: any) {
-    const status = error.statusCode || 500;
-    return NextResponse.json({ error: error.message || 'Failed to delete student' }, { status });
+  } catch (error: unknown) {
+    if (error instanceof AppError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode });
+    }
+    console.error('Failed to delete student:', error);
+    return NextResponse.json({ error: 'Failed to delete student' }, { status: 500 });
   }
 }

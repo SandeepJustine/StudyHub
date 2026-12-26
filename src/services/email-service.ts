@@ -15,6 +15,18 @@ const transporter = createTransport({
 
 const fromAddress = process.env.EMAIL_FROM || 'StudyHub Malawi <info@studyhubmw.com>';
 
+function getRecoveryAppUrl() {
+  const configured = process.env.NEXT_PUBLIC_URL || process.env.NEXTAUTH_URL;
+  if (!configured && process.env.NODE_ENV === 'production') {
+    throw new Error('A public URL is required for account recovery emails');
+  }
+  const url = new URL(configured || 'http://localhost:3000');
+  if (url.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && url.protocol === 'http:')) {
+    throw new Error('Account recovery links must use HTTPS');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
 export class EmailService {
   /**
    * Send an email directly (without NotificationService)
@@ -131,7 +143,8 @@ export class EmailService {
     const user = await this.getUser(userId);
     if (!user?.email) return false;
 
-    const link = `${process.env.NEXT_PUBLIC_URL}/auth/verify-email?token=${token}`;
+    const appUrl = getRecoveryAppUrl();
+    const link = `${appUrl}/auth/verify-email?token=${encodeURIComponent(token)}`;
 
     return this.sendEmail({
       to: user.email,
@@ -147,7 +160,8 @@ export class EmailService {
     const user = await this.getUser(userId);
     if (!user?.email) return false;
 
-    const link = `${process.env.NEXT_PUBLIC_URL}/auth/reset-password?token=${token}`;
+    const appUrl = getRecoveryAppUrl();
+    const link = `${appUrl}/auth/reset-password?token=${encodeURIComponent(token)}`;
 
     return this.sendEmail({
       to: user.email,
