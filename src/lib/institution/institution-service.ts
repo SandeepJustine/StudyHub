@@ -41,7 +41,14 @@ export class InstitutionService {
     page: number;
     limit: number;
   }) {
-    const where: any = { institutionId };
+    const where: any = institutionId
+      ? {
+          OR: [
+            { institutionId },
+            { institutionId: null },
+          ],
+        }
+      : {};
 
     if (params.query) {
       where.user = {
@@ -126,7 +133,12 @@ export class InstitutionService {
 
   async getStudentById(institutionId: string, studentId: string) {
     const student = await prisma.student.findFirst({
-      where: { id: studentId, institutionId },
+      where: {
+        id: studentId,
+        ...(institutionId
+          ? { OR: [{ institutionId }, { institutionId: null }] }
+          : {}),
+      },
       include: {
         user: {
           select: {

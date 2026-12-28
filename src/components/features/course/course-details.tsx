@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { CourseShareButton } from './course-share-button';
 import {
   Star,
   Clock,
@@ -22,7 +23,6 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Share2,
   Heart,
   Send,
 } from 'lucide-react';
@@ -85,6 +85,7 @@ interface CourseDetailsProps {
   onToggleFavorite?: (courseId: string) => void;
   onSubmitReview?: (rating: number, comment: string, isAnonymous: boolean) => Promise<void>;
   hasReviewed?: boolean;
+  shareEnabled?: boolean;
 }
 
 export function CourseDetails({
@@ -98,6 +99,7 @@ export function CourseDetails({
   onToggleFavorite,
   onSubmitReview,
   hasReviewed = false,
+  shareEnabled = true,
 }: CourseDetailsProps) {
   const [expandedModules, setExpandedModules] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -260,9 +262,7 @@ export function CourseDetails({
                 Payment Pending
               </Button>
             )}
-            <Button variant="outline" size="lg" leftIcon={<Share2 size={16} />}>
-              Share
-            </Button>
+            <CourseShareButton courseId={course.id} title={course.title} disabled={!shareEnabled} />
           </div>
         </Card>
 

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import { InstitutionService } from '@/lib/institution/institution-service';
 import { AppError } from '@/lib/utils/errors';
 
@@ -9,14 +8,17 @@ const institutionService = new InstitutionService();
 // Get a single student
 export async function GET(req: Request, { params }: { params: Promise<{ studentId: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN') {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user || user.role !== 'SCHOOL_ADMIN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const { searchParams } = new URL(req.url);
+    const institutionId = searchParams.get('institutionId') || user.institutionId!;
+
     const { studentId } = await params;
     const student = await institutionService.getStudentById(
-      session.user.institutionId!,
+      institutionId,
       studentId
     );
 
@@ -30,15 +32,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ studentI
 // Update a student
 export async function PUT(req: Request, { params }: { params: Promise<{ studentId: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN') {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user || user.role !== 'SCHOOL_ADMIN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+
+    const { searchParams } = new URL(req.url);
+    const institutionId = searchParams.get('institutionId') || user.institutionId!;
 
     const { studentId } = await params;
     const body = await req.json();
     const updated = await institutionService.updateStudent(
-      session.user.institutionId!,
+      institutionId,
       studentId,
       body
     );
@@ -53,14 +58,17 @@ export async function PUT(req: Request, { params }: { params: Promise<{ studentI
 // Delete a student
 export async function DELETE(req: Request, { params }: { params: Promise<{ studentId: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN' || !session.user.institutionId) {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user || user.role !== 'SCHOOL_ADMIN' || !user.institutionId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const { searchParams } = new URL(req.url);
+    const institutionId = searchParams.get('institutionId') || user.institutionId!;
+
     const { studentId } = await params;
     await institutionService.deleteStudent(
-      session.user.institutionId,
+      institutionId,
       studentId
     );
 

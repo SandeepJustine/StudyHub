@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import { prisma } from '@/lib/prisma';
+import { getLessonText } from '@/lib/courses/lesson-text';
 import ContentViewer from './content-viewer';
 
 export default async function CourseLearningPage({
@@ -36,6 +37,7 @@ export default async function CourseLearningPage({
   // Check enrollment
   const enrollment = await prisma.enrollment.findFirst({
     where: { studentId: student.id, courseId },
+    include: { course: { select: { price: true } } },
   });
 
   if (!enrollment) {
@@ -52,8 +54,8 @@ export default async function CourseLearningPage({
     );
   }
 
-  // Check if payment is confirmed for this enrollment
-  const transaction = await prisma.transaction.findFirst({
+  // Free courses do not create payment transactions.
+  const transaction = enrollment.course.price === 0 ? null : await prisma.transaction.findFirst({
     where: {
       courseId,
       userId: student.userId,
@@ -62,7 +64,7 @@ export default async function CourseLearningPage({
     orderBy: { createdAt: 'desc' },
   });
 
-  if (!transaction) {
+  if (enrollment.course.price !== 0 && !transaction) {
     // Check for any pending transaction for this course
     const pendingTransaction = await prisma.transaction.findFirst({
       where: {
@@ -196,19 +198,14 @@ export default async function CourseLearningPage({
         duration: currentModule.duration || 0,
       };
     } else if (contentType === 'TEXT') {
-      const contentData = currentModule.contentData;
-      let textContent = '';
-      try {
-        const parsed = typeof contentData === 'string' ? JSON.parse(contentData) : contentData;
-        textContent = parsed?.content || parsed || currentModule.contentUrl || '';
-      } catch {
-        textContent = currentModule.contentUrl || '';
-      }
+      const { content, format } = getLessonText(currentModule.contentData, currentModule.contentUrl);
       moduleContent = {
         type: 'TEXT',
-        format: 'HTML',
-        content: textContent,
-        estimatedReadTime: Math.ceil(textContent.replace(/<[^>]*>/g, '').split(/\s+/).length / 200),
+        format,
+        content,
+        estimatedReadTime: content.trim()
+          ? Math.ceil(content.replace(/<[^>]*>/g, '').trim().split(/\s+/).length / 200)
+          : 0,
       };
     } else if (contentType === 'PDF') {
       moduleContent = {

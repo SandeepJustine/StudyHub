@@ -65,8 +65,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ courseI
       return buildResponse(`Please wait ${wait}s before checking again.`);
     }
 
-    await prisma.transaction.update({
-      where: { id: transaction.id },
+    const claimed = await prisma.transaction.updateMany({
+      where: { id: transaction.id, status: 'PENDING', attempts: transaction.attempts },
       data: {
         attempts: { increment: 1 },
         metadata: {
@@ -75,6 +75,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ courseI
         },
       },
     });
+    if (claimed.count !== 1) return buildResponse('Payment status changed. Please check again.');
 
     const verification = await paymentService.verifyPayment(transaction.reference);
 
@@ -86,7 +87,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ courseI
       return buildResponse(
         verification.metadata?.reason
           ? `Payment failed: ${verification.metadata.reason}`
-          : 'Payment was declined or could not be completed. Please try again.'
+          : 'Payment could not be confirmed. Contact support before attempting another payment.'
       );
     }
 

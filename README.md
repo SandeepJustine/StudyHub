@@ -25,6 +25,19 @@ StudyHub is a multi-sided digital learning and examination platform built for Ma
 - **Real-time**: Socket.io
 - **AI**: OpenAI API integration
 
+### Course payments
+
+Course mobile-money payments require PayChangu configuration. Development
+simulation is off unless `PAYMENT_SIMULATION_ENABLED=true`; it never runs in
+production. A payment with an uncertain initiation outcome remains pending and
+requires verification or support reconciliation before another attempt.
+
+For new manual-payment receipts in production, set `PAYMENT_PROOF_DIR` to
+persistent shared storage outside the public directory. Administrators can
+download new receipts from the pending payments dashboard. Previously uploaded
+public receipts are not moved automatically and require a separate access and
+storage review.
+
 ## Getting Started
 
 ### Prerequisites

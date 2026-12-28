@@ -5,6 +5,19 @@ import { featureGating } from '@/lib/billing/feature-gating';
 import { PaymentService } from '@/lib/payments/payment-service';
 import { PaymentMethod } from '@/hooks/types/subscription';
 
+const publicInstructorUser = { id: true, fullName: true, avatar: true } as const;
+const publicInstructor = {
+  id: true,
+  userId: true,
+  bio: true,
+  expertise: true,
+  isVerified: true,
+  coursesCount: true,
+  studentsCount: true,
+  rating: true,
+  user: { select: publicInstructorUser },
+} as const;
+
 export class CourseService {
   /**
    * Create a new course
@@ -79,7 +92,7 @@ export class CourseService {
       include: {
         modules: true,
         instructor: {
-          include: { user: true },
+          select: publicInstructor,
         },
       },
     });
@@ -158,7 +171,7 @@ export class CourseService {
       },
       include: {
         modules: true,
-        instructor: { include: { user: true } },
+        instructor: { select: publicInstructor },
       },
     });
 
@@ -283,7 +296,7 @@ export class CourseService {
       where: { id: courseId },
       include: {
         instructor: {
-          include: { user: true },
+          select: publicInstructor,
         },
         modules: {
           orderBy: { order: 'asc' },
@@ -584,11 +597,14 @@ export class CourseService {
    * Enroll student in course
    * Processes payment first; only creates enrollment if payment succeeds.
    */
-  async enrollStudent(studentId: string, courseId: string, paymentMethod?: string, phone?: string, proofFile?: File, bankInfo?: string) {
+  async enrollStudent(studentId: string, courseId: string, paymentMethod?: string, phone?: string, proofFile?: File, bankInfo?: string, expectedAmount?: number) {
     // Check if course exists and is approved
     const course = await this.getCourseById(courseId);
     if (course.status !== 'APPROVED') {
       throw new AppError('Course is not available for enrollment', 'COURSE_UNAVAILABLE', 400);
+    }
+    if (expectedAmount !== undefined && expectedAmount !== course.price) {
+      throw new AppError('The course price changed. Review the new price before paying.', 'PRICE_CHANGED', 409);
     }
 
     // Check if already enrolled
@@ -660,24 +676,27 @@ export class CourseService {
           });
         }
 
-        // Upload proof file
-        const { uploadFile } = await import('@/lib/utils/file-upload');
-        const uploadResult = await uploadFile(proofFile, `payment-proofs/${student.userId}/${courseId}`);
+        const { savePaymentProof, deletePaymentProof } = await import('@/lib/courses/payment-proof');
+        const proof = await savePaymentProof(proofFile);
 
         // Create pending transaction
         const reference = `MANUAL-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-        transaction = await prisma.transaction.create({
-          data: {
+        const { reserveCoursePayment } = await import('@/lib/courses/payment-reservation');
+        try {
+          transaction = await reserveCoursePayment(student.userId, courseId, {
             userId: student.userId,
             courseId,
             amount: course.price,
             currency: 'MWK',
-            paymentMethod: 'MANUAL_PAYMENT' as any,
+            paymentMethod: 'MANUAL_PAYMENT',
             status: 'PENDING',
             reference,
             description: `Manual payment for ${course.title}`,
             metadata: {
-              proofFileUrl: uploadResult.url,
+              type: 'course_enrollment',
+              courseId,
+              proofFileKey: proof.key,
+              proofContentType: proof.contentType,
               proofFileName: proofFile.name,
               ...(bankInfo?.trim() && { bankReference: bankInfo.trim() }),
               bankDetails: {
@@ -686,8 +705,15 @@ export class CourseService {
                 accountName: 'StudyHub Malawi',
               },
             },
-          },
-        });
+          });
+        } catch (error) {
+          try {
+            await deletePaymentProof(proof.key);
+          } catch (cleanupError) {
+            console.error('Failed to remove unused payment proof:', cleanupError);
+          }
+          throw error;
+        }
 
         return { transaction, redirectUrl: null };
       }

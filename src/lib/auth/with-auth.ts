@@ -1,4 +1,5 @@
 import { getServerSession } from "next-auth";
+import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
 import { authOptions } from "./auth-options";
 import { UserRole } from "@/hooks/types/common";
@@ -10,6 +11,38 @@ import prisma from "@/lib/utils/prisma";
 export async function getCurrentUser() {
   const session = await getServerSession(authOptions);
   return session?.user || null;
+}
+
+/**
+ * Get the authenticated user from a Bearer JWT token (mobile app clients).
+ * Reads the Authorization: Bearer <token> header via next-auth/jwt.
+ */
+export async function getUserFromBearerToken(req: NextRequest) {
+  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  if (!token) return null;
+
+  return {
+    id: (token.sub || token.userId) as string,
+    email: token.email as string,
+    name: token.name as string,
+    role: token.role as UserRole,
+    phone: token.phone as string | undefined,
+    institutionId: token.institutionId as string | undefined,
+    studentId: token.studentId as string | undefined,
+    instructorId: token.instructorId as string | undefined,
+  };
+}
+
+/**
+ * Get the current authenticated user from a request.
+ * Tries the cookie-based NextAuth session (web) first, then falls back to
+ * a Bearer JWT token (mobile app clients).
+ */
+export async function getCurrentUserFromRequest(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (session?.user) return session.user;
+
+  return getUserFromBearerToken(req);
 }
 
 /**

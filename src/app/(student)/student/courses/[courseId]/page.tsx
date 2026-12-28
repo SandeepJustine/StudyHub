@@ -156,6 +156,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ c
           enrollmentProgress={enrollment?.progress ?? 0}
           isFavorite={isFavorite}
           hasReviewed={hasReviewed}
+          shareEnabled={courseData.status === 'APPROVED'}
         />
       </div>
     </div>

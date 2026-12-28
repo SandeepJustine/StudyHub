@@ -18,6 +18,8 @@ interface PendingPayment {
   reference: string;
   amount: number;
   status: string;
+  paymentMethod: string;
+  metadata: { proofFileKey?: string } | null;
   user: { fullName: string };
   course: { title: string } | null;
 }
@@ -254,6 +256,9 @@ export default function AdminDashboardPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant="warning" size="sm">{payment.status}</Badge>
+                      {payment.paymentMethod === 'MANUAL_PAYMENT' && payment.metadata?.proofFileKey && (
+                        <a className="text-sm underline" href={`/api/admin/payments/${encodeURIComponent(payment.id)}/proof`}>Download proof</a>
+                      )}
                       <Button variant="primary" size="sm" onClick={() => void handleVerifyPayment(payment)} disabled={verifyingId !== null}>
                         {verifyingId === payment.id ? 'Verifying...' : 'Verify'}
                       </Button>

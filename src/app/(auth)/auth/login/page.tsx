@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { signIn } from 'next-auth/react';
 import { getSession } from 'next-auth/react';  // ← Import getSession
 import { useRouter } from 'next/navigation';
@@ -11,6 +11,7 @@ import { Logo } from '@/components/ui/logo';
 import { Recaptcha, RecaptchaHandle, isRecaptchaClientEnabled } from '@/components/ui/recaptcha';
 import { Loader2, Mail, Lock, AlertCircle, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import Link from "next/link";
+import { getCourseAuthCallback } from '@/lib/courses/course-auth-callback';
 
 const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
 const USE_RECAPTCHA = isRecaptchaClientEnabled();
@@ -22,8 +23,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [courseCallback, setCourseCallback] = useState<string | null>(null);
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null);
   const recaptchaRef = useRef<RecaptchaHandle>(null);
+
+  useEffect(() => {
+    setCourseCallback(getCourseAuthCallback(window.location.search));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,7 +94,7 @@ export default function LoginPage() {
       };
       
       const dashboardPath = roleRoutes[session?.user?.role || ''] || '/';
-      router.push(dashboardPath);
+      router.push(session?.user?.role === 'STUDENT' && courseCallback ? courseCallback : dashboardPath);
       router.refresh();
       
     } catch (error) {
@@ -285,7 +291,7 @@ export default function LoginPage() {
             <div className="text-sm text-center text-grey-dark">
               Don&apos;t have an account?{' '}
               <Link 
-                href="/auth/register" 
+                href={courseCallback ? `/auth/register?role=student&callbackUrl=${encodeURIComponent(courseCallback)}` : '/auth/register'}
                 className="text-red font-semibold hover:text-red-700 transition-colors"
               >
                 Create free account

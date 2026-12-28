@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Logo } from '@/components/ui/logo';
@@ -11,6 +11,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Recaptcha, RecaptchaHandle, isRecaptchaClientEnabled } from '@/components/ui/recaptcha';
 import { Mail, Lock, User, Phone, GraduationCap, AlertCircle, Building2, Briefcase } from 'lucide-react';
 import { getSession } from 'next-auth/react';
+import { getCourseAuthCallback } from '@/lib/courses/course-auth-callback';
 
 const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
 const USE_RECAPTCHA = isRecaptchaClientEnabled();
@@ -27,6 +28,7 @@ export default function RegisterPage() {
   const [step, setStep] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [courseCallback, setCourseCallback] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState('');
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null);
   const recaptchaRef = useRef<RecaptchaHandle>(null);
@@ -43,6 +45,10 @@ export default function RegisterPage() {
     companyName: '',
     industry: '',
   });
+
+  useEffect(() => {
+    setCourseCallback(getCourseAuthCallback(window.location.search));
+  }, []);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,7 +145,9 @@ export default function RegisterPage() {
       });
 
       if (signInResult?.error) {
-        router.push('/auth/login?registered=true');
+        router.push(courseCallback
+          ? `/auth/login?registered=true&callbackUrl=${encodeURIComponent(courseCallback)}`
+          : '/auth/login?registered=true');
       } else {
         const session = await getSession();
         const roleRoutes: Record<string, string> = {
@@ -151,7 +159,7 @@ export default function RegisterPage() {
           PARENT: '/parents/dashboard',
         };
         const dashboardPath = roleRoutes[session?.user?.role || ''] || '/';
-        window.location.href = dashboardPath;
+        window.location.href = session?.user?.role === 'STUDENT' && courseCallback ? courseCallback : dashboardPath;
       }
     } catch (err: any) {
       setError(err.message);
@@ -371,7 +379,7 @@ export default function RegisterPage() {
           <CardFooter className="text-center">
             <p className="text-sm text-grey-dark">
               Already have an account?{' '}
-              <Link href="/auth/login" className="text-red hover:text-red-700 font-medium">
+              <Link href={courseCallback ? `/auth/login?callbackUrl=${encodeURIComponent(courseCallback)}` : '/auth/login'} className="text-red hover:text-red-700 font-medium">
                 Log in
               </Link>
             </p>

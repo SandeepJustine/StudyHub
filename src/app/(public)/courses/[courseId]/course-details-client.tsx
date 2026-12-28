@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import { CourseDetails } from '@/components/features/course/course-details';
 
 interface Module {
@@ -53,27 +54,37 @@ interface Course {
 
 interface PublicCourseDetailsProps {
   course: Course;
+  userRole?: string;
+  shareEnabled: boolean;
 }
 
-export function PublicCourseDetails({ course }: PublicCourseDetailsProps) {
+export function PublicCourseDetails({ course, userRole, shareEnabled }: PublicCourseDetailsProps) {
   const router = useRouter();
+  const [message, setMessage] = useState('');
 
   const handleEnroll = () => {
-    router.push('/auth/register?role=student');
-  };
-
-  const handleView = (moduleId: string) => {
-    router.push('/auth/register?role=student');
+    const coursePath = `/student/courses/${encodeURIComponent(course.id)}`;
+    if (userRole === 'STUDENT') {
+      router.push(coursePath);
+    } else if (userRole) {
+      setMessage('Sign in with a student account to enroll in this course.');
+    } else {
+      router.push(`/auth/register?role=student&callbackUrl=${encodeURIComponent(coursePath)}`);
+    }
   };
 
   return (
-    <CourseDetails
-      course={course}
-      enrollmentStatus="not_enrolled"
-      enrollmentProgress={0}
-      onEnroll={handleEnroll}
-      onContinue={handleView}
-      onStartModule={handleView}
-    />
+    <>
+      {message && <p role="status" className="mb-4 rounded-lg bg-yellow-50 p-3 text-sm text-yellow-800">{message}</p>}
+      <CourseDetails
+        course={course}
+        enrollmentStatus="not_enrolled"
+        enrollmentProgress={0}
+        onEnroll={handleEnroll}
+        onContinue={handleEnroll}
+        onStartModule={handleEnroll}
+        shareEnabled={shareEnabled}
+      />
+    </>
   );
 }

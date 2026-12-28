@@ -156,7 +156,7 @@ export function AudioPlayer({ url, title, transcript, canDownload = false, requi
       <audio ref={audioRef} src={url} preload="metadata" className="hidden" />
 
       <div className="bg-grey-light/50 rounded-lg p-4">
-        <div className="flex items-center gap-4 mb-4">
+        <div className="flex flex-wrap items-center gap-4 mb-4">
           <Button
             variant="primary"
             size="lg"
@@ -166,7 +166,7 @@ export function AudioPlayer({ url, title, transcript, canDownload = false, requi
             {isPlaying ? 'Pause' : 'Play'}
           </Button>
 
-          <div className="flex-1">
+          <div className="min-w-[8rem] flex-1">
             <div className="flex items-center justify-between text-sm text-grey-dark mb-1">
               <span>{formatTime(currentTime)}</span>
               <span>{formatTime(duration)}</span>

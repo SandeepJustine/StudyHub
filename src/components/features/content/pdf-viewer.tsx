@@ -84,8 +84,8 @@ export function PDFViewer({ url, title, canDownload = false, requiresPremium = f
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-grey-light">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-lg border border-grey-light">
+        <div className="flex min-w-0 items-center gap-2">
           {onClose && (
             <Button variant="ghost" size="sm" onClick={onClose} leftIcon={<ChevronLeft size={16} />}>
               Back

@@ -15,6 +15,7 @@ export interface PaymentStatusPayload {
     createdAt: string;
     providerRef: string | null;
     requiresAdminReview: boolean;
+    simulated: boolean;
     failureReason?: string;
   } | null;
   canVerify: boolean;
@@ -42,16 +43,28 @@ export async function buildPaymentStatusPayload(userId: string, courseId: string
     throw new StudentProfileNotFoundError();
   }
 
-  const [enrollment, transaction] = await Promise.all([
+  const courseTransactions = {
+    userId,
+    OR: [
+      { courseId },
+      { courseId: null, metadata: { path: ['courseId'], equals: courseId } },
+    ],
+  };
+  const [enrollment, pending, latest] = await Promise.all([
     prisma.enrollment.findFirst({
       where: { studentId: student.id, courseId },
       select: { id: true, completedAt: true },
     }),
     prisma.transaction.findFirst({
-      where: { userId, courseId },
+      where: { ...courseTransactions, status: 'PENDING' },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.transaction.findFirst({
+      where: courseTransactions,
       orderBy: { createdAt: 'desc' },
     }),
   ]);
+  const transaction = pending || latest;
 
   let enrollmentStatus: EnrollmentState = 'not_enrolled';
   if (enrollment) {
@@ -74,6 +87,8 @@ export async function buildPaymentStatusPayload(userId: string, courseId: string
           createdAt: transaction.createdAt.toISOString(),
           providerRef: transaction.providerRef ?? null,
           requiresAdminReview,
+          simulated: metadata?.verification?.metadata?.simulated === true ||
+            metadata?.providerResponse?.metadata?.simulated === true,
           ...(metadata?.error ? { failureReason: String(metadata.error) } : {}),
           ...(metadata?.webhookFailureReason ? { failureReason: String(metadata.webhookFailureReason) } : {}),
         }
@@ -86,7 +101,10 @@ export async function findVerifiableTransaction(userId: string, courseId: string
   return prisma.transaction.findFirst({
     where: {
       userId,
-      courseId,
+      OR: [
+        { courseId },
+        { courseId: null, metadata: { path: ['courseId'], equals: courseId } },
+      ],
       ...(reference ? { reference } : { status: 'PENDING' }),
     },
     orderBy: { createdAt: 'desc' },

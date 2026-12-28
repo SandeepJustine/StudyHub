@@ -201,6 +201,8 @@ model User {
   forumPosts         ForumPost[]    @relation("PostAuthor")
   createdForums      Forum[]
   forumSubscriptions ForumSubscription[]
+  courseDiscussions CourseDiscussion[]
+  courseDiscussionReplies CourseDiscussionReply[]
   marketplaceListings MarketplaceListing[]
   referralsMade      Referral[]   @relation("Referrer")
   referralsReceived  Referral[]   @relation("Referred")
@@ -577,6 +579,7 @@ model Course {
   enrollments   Enrollment[]
   reviews       CourseReview[]
   forumThreads  ForumThread[]
+  discussions   CourseDiscussion[]
   liveClasses   LiveClass[]
   transactions  Transaction[]
   experiments   Experiment[]
@@ -1118,6 +1121,32 @@ model ForumPost {
 
   @@index([threadId])
   @@index([authorId])
+}
+
+model CourseDiscussion {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  title     String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  replies   CourseDiscussionReply[]
+
+  @@index([courseId, createdAt])
+}
+
+model CourseDiscussionReply {
+  id           String   @id @default(cuid())
+  discussionId String
+  discussion   CourseDiscussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User     @relation(fields: [authorId], references: [id])
+  content      String   @db.Text
+  createdAt    DateTime @default(now())
+
+  @@index([discussionId, createdAt])
 }
 
 

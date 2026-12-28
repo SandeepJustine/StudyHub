@@ -8,12 +8,10 @@ import { UserRole } from "@/hooks/types/common";
 import { verifyRecaptcha, isRecaptchaEnabled } from "@/lib/captcha";
 import { verifyImpersonationJWT } from "@/lib/auth/impersonation";
 
-export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma),
-  providers: [
-    CredentialsProvider({
-      id: "credentials",
-      name: "Credentials",
+function credentialsProvider(studentOnly: boolean) {
+  return CredentialsProvider({
+      id: studentOnly ? "student-mobile" : "credentials",
+      name: studentOnly ? "Student mobile" : "Credentials",
       credentials: {
         email: { label: "Email", type: "email", placeholder: "your@email.com" },
         password: { label: "Password", type: "password" },
@@ -25,7 +23,7 @@ export const authOptions: NextAuthOptions = {
 
         const recaptchaToken = (credentials as Record<string, string>)?.recaptchaToken;
 
-        if (isRecaptchaEnabled()) {
+        if (!studentOnly && isRecaptchaEnabled()) {
           if (!recaptchaToken) {
             throw new Error("reCAPTCHA verification is required");
           }
@@ -50,7 +48,7 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
-        if (!user) {
+        if (!user || (studentOnly && user.role !== "STUDENT")) {
           throw new Error("Invalid email or password");
         }
 
@@ -122,7 +120,14 @@ export const authOptions: NextAuthOptions = {
           avatar: user.avatar ?? undefined,
         };
       },
-    }),
+  });
+}
+
+export const authOptions: NextAuthOptions = {
+  adapter: PrismaAdapter(prisma),
+  providers: [
+    credentialsProvider(false),
+    credentialsProvider(true),
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID || "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
@@ -193,7 +198,7 @@ export const authOptions: NextAuthOptions = {
       return session;
     },
     async signIn({ user, account, profile }) {
-      if (account?.provider !== "credentials") {
+      if (account?.provider !== "credentials" && account?.provider !== "student-mobile") {
         const existingUser = await prisma.user.findUnique({
           where: { email: user.email! },
         });

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import { InstitutionService } from '@/lib/institution/institution-service';
 
 const institutionService = new InstitutionService();
@@ -8,12 +7,13 @@ const institutionService = new InstitutionService();
 // Get institution students
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN') {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user || user.role !== 'SCHOOL_ADMIN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const { searchParams } = new URL(req.url);
+    const institutionId = searchParams.get('institutionId') || user.institutionId!;
     const params = {
       query: searchParams.get('query') || undefined,
       grade: searchParams.get('grade') || undefined,
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
     };
 
     const result = await institutionService.getStudents(
-      session.user.institutionId!,
+      institutionId,
       params
     );
 
@@ -44,15 +44,18 @@ export async function GET(req: Request) {
 // Bulk enroll students (CSV import)
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || session.user.role !== 'SCHOOL_ADMIN') {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user || user.role !== 'SCHOOL_ADMIN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+
+    const { searchParams } = new URL(req.url);
+    const institutionId = searchParams.get('institutionId') || user.institutionId!;
 
     const { students } = await req.json();
 
     const result = await institutionService.bulkEnrollStudents(
-      session.user.institutionId!,
+      institutionId,
       students
     );
 

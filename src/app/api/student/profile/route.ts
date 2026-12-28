@@ -1,17 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import prisma from '@/lib/utils/prisma';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const student = await prisma.student.findFirst({
-      where: { userId: session.user.id },
+      where: { userId: user.id },
       include: {
         user: {
           select: {

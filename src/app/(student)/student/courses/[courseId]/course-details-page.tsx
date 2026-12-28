@@ -61,10 +61,11 @@ interface CourseDetailsPageProps {
   enrollmentProgress: number;
   isFavorite: boolean;
   hasReviewed?: boolean;
+  shareEnabled: boolean;
   onSubmitReview?: (rating: number, comment: string, isAnonymous: boolean) => Promise<void>;
 }
 
-export function CourseDetailsPage({ course, enrollmentStatus, enrollmentProgress, isFavorite: initialIsFavorite, hasReviewed, onSubmitReview }: CourseDetailsPageProps) {
+export function CourseDetailsPage({ course, enrollmentStatus, enrollmentProgress, isFavorite: initialIsFavorite, hasReviewed, shareEnabled, onSubmitReview }: CourseDetailsPageProps) {
   const router = useRouter();
   const [showEnrollment, setShowEnrollment] = useState(false);
   const [isFavorite, setIsFavorite] = useState(initialIsFavorite);
@@ -88,6 +89,7 @@ export function CourseDetailsPage({ course, enrollmentStatus, enrollmentProgress
     try {
       const formData = new FormData();
       formData.append('paymentMethod', paymentMethod || '');
+      formData.append('expectedAmount', String(course.price));
       if (extraData?.phone) {
         formData.append('phone', extraData.phone);
       }
@@ -189,6 +191,7 @@ if (enrollmentStatus === 'payment_pending') {
     <>
       <CourseDetails
         course={course}
+        shareEnabled={shareEnabled}
         enrollmentStatus={enrollmentStatus}
         enrollmentProgress={enrollmentProgress}
         onEnroll={handleEnroll}

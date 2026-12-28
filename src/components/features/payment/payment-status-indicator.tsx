@@ -86,10 +86,11 @@ export function PaymentStatusIndicator({
 
   useEffect(() => {
     if (!status) return;
-    if (notifiedRef.current === status) return;
-    notifiedRef.current = status;
+    const notificationKey = `${status}:${enrolled}`;
+    if (notifiedRef.current === notificationKey) return;
+    notifiedRef.current = notificationKey;
     onStatusChange?.(status, enrolled);
-    if (status === 'COMPLETED') onVerified?.();
+    if (status === 'COMPLETED' && enrolled) onVerified?.();
   }, [status, enrolled, onStatusChange, onVerified]);
 
   const handleVerify = async () => {
@@ -131,11 +132,14 @@ export function PaymentStatusIndicator({
     return null;
   }
 
-  const style = STATE_STYLES[transaction.status] ?? STATE_STYLES.PENDING;
+  const missingEnrollment = transaction.status === 'COMPLETED' && !enrolled;
+  const style = missingEnrollment ? STATE_STYLES.FAILED : STATE_STYLES[transaction.status] ?? STATE_STYLES.PENDING;
   const awaitingAdmin = transaction.requiresAdminReview && transaction.status === 'PENDING';
 
-  const title = awaitingAdmin ? 'Receipt under review' : style.title;
-  const body = awaitingAdmin
+  const title = missingEnrollment ? 'Payment recorded, enrolment not active' : awaitingAdmin ? 'Receipt under review' : style.title;
+  const body = missingEnrollment
+    ? 'Do not pay again. Contact support with your payment reference to resolve your enrolment.'
+    : awaitingAdmin
     ? 'Your transfer receipt was submitted. An admin confirms bank payments within 1-2 business days.'
     : style.body;
 

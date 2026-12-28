@@ -60,8 +60,8 @@ export function CourseEnrollment({ course, onEnroll, onCancel }: CourseEnrollmen
   }, []);
 
   const handlePaymentStatusChange = useCallback(
-    (status: PaymentTransactionState | null) => {
-      if (status === 'COMPLETED') setPhase('completed');
+    (status: PaymentTransactionState | null, enrolled: boolean) => {
+      if (status === 'COMPLETED' && enrolled) setPhase('completed');
       if (status === 'FAILED') {
         setPhase('form');
         setError('Your payment could not be confirmed. Please select a payment method and try again.');
@@ -86,16 +86,9 @@ export function CourseEnrollment({ course, onEnroll, onCancel }: CourseEnrollmen
     setError('');
 
     try {
-      const result = (await onEnroll(course.id, selectedPayment, extraData)) as EnrollResult | void;
+      await onEnroll(course.id, selectedPayment, extraData);
 
       if (course.price === 0) {
-        setPhase('completed');
-        return;
-      }
-
-      // A completed/redirected payment is handled by the parent; otherwise keep the
-      // student on this screen so the live status indicator can take over.
-      if (result?.transaction?.status === 'COMPLETED') {
         setPhase('completed');
         return;
       }

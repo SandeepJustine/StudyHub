@@ -132,7 +132,7 @@ export class PayChanguAdapter implements PaymentProvider {
   private get isDevMode(): boolean {
     return (
       process.env.NODE_ENV === 'development' && 
-      process.env.PAYMENT_SIMULATION_ENABLED !== 'false'
+      process.env.PAYMENT_SIMULATION_ENABLED === 'true'
     );
   }
 

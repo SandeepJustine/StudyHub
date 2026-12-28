@@ -134,10 +134,13 @@ export async function POST(req: Request) {
     }
 
     if (action === 'reject') {
-      await prisma.transaction.update({
-        where: { id: transaction.id },
+      const rejected = await prisma.transaction.updateMany({
+        where: { id: transaction.id, status: 'PENDING' },
         data: { status: 'FAILED', completedAt: new Date() },
       });
+      if (rejected.count !== 1) {
+        return NextResponse.json({ error: 'Payment status has changed; refresh and try again' }, { status: 409 });
+      }
 
       // Notify user
       const { notificationService } = await import('@/lib/notifications/notification-service');
@@ -158,61 +161,7 @@ export async function POST(req: Request) {
 
     // For manual payments, verify directly
     if (transaction.paymentMethod === 'MANUAL_PAYMENT') {
-      await prisma.transaction.update({
-        where: { id: transaction.id },
-        data: { status: 'COMPLETED', completedAt: new Date() },
-      });
-
-      // Create enrollment
-      const student = await prisma.student.findUnique({
-        where: { userId: transaction.userId },
-        select: { id: true },
-      });
-
-      if (student && transaction.courseId) {
-        const existing = await prisma.enrollment.findFirst({
-          where: { studentId: student.id, courseId: transaction.courseId },
-        });
-
-        if (!existing) {
-          const course = await prisma.course.findUnique({
-            where: { id: transaction.courseId },
-            select: { modules: true, instructorId: true },
-          });
-
-          if (course) {
-            await prisma.enrollment.create({
-              data: {
-                studentId: student.id,
-                courseId: transaction.courseId,
-                totalModules: course.modules.length,
-                startedAt: new Date(),
-              },
-            });
-
-            await prisma.course.update({
-              where: { id: transaction.courseId },
-              data: { studentsCount: { increment: 1 } },
-            });
-
-            await prisma.instructor.update({
-              where: { id: course.instructorId },
-              data: { studentsCount: { increment: 1 } },
-            });
-          }
-        }
-      }
-
-      // Notify user
-      const { notificationService } = await import('@/lib/notifications/notification-service');
-      await notificationService.send({
-        userId: transaction.userId,
-        type: 'PAYMENT_CONFIRMATION',
-        title: 'Payment Verified - Enrollment Confirmed',
-        message: `Your manual payment for ${transaction.course?.title} has been verified. You are now enrolled!`,
-        channel: ['EMAIL', 'PUSH'],
-        priority: 'high',
-      });
+      await paymentService.completeManualCoursePayment(transaction.id);
 
       return NextResponse.json({
         success: true,

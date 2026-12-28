@@ -34,6 +34,11 @@ export default withAuth(
       return NextResponse.redirect(new URL(dashboardPath, req.url));
     }
 
+    // Course detail links are public for signed-in users as well as guests.
+    if (/^\/courses\/[^/]+\/?$/.test(pathname)) {
+      return NextResponse.next();
+    }
+
     // Role-based access control for protected routes
     if (token) {
       const userRole = token.role as UserRole;

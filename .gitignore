@@ -49,6 +49,7 @@ prisma/*.db-journal
 
 # Uploads
 public/uploads/
+private/payment-proofs/
 tmp/
 
 # Certificates (SSL)

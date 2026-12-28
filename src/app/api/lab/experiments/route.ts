@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import prisma from '@/lib/utils/prisma';
 import { ChemistryEngine } from '@/services/lab/ChemistryEngine';
 import { Experiment } from '@/hooks/types/lab';
@@ -10,6 +11,11 @@ const engine = new ChemistryEngine();
 
 export async function GET(request: Request) {
   try {
+    const user = await getCurrentUserFromRequest(request as any);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const subject = searchParams.get('subject') || undefined;
     const difficulty = searchParams.get('difficulty') || undefined;
@@ -36,13 +42,18 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUserFromRequest(request as any);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
-    const { experimentId, studentId } = body;
+    const { experimentId } = body;
 
     const existingAttempt = await prisma.studentExperiment.findFirst({
       where: {
         experimentId,
-        studentId,
+        studentId: user.id,
         status: 'in_progress'
       }
     });
@@ -54,7 +65,7 @@ export async function POST(request: Request) {
     const attempt = await prisma.studentExperiment.create({
       data: {
         experimentId,
-        studentId,
+        studentId: user.id,
         status: 'in_progress',
         startedAt: new Date(),
         currentStep: 0,
@@ -74,6 +85,11 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
+    const user = await getCurrentUserFromRequest(request as any);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
     const { attemptId, stepId, observations, action } = body;
 
@@ -90,6 +106,10 @@ export async function PUT(request: Request) {
 
     if (!attempt) {
       return NextResponse.json({ message: 'Attempt not found' }, { status: 404 });
+    }
+
+    if (attempt.studentId !== user.id) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     const processedObservations = observations.map((obs: any) => ({

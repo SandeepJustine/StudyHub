@@ -2,8 +2,7 @@
 // Honours instructor subject assignments (see ExperimentSubjectAssignment).
 
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import { labService } from '@/lib/lab/lab-service';
 import { AppError } from '@/lib/utils/errors';
 
@@ -11,8 +10,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

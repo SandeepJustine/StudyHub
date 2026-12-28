@@ -1,4 +1,5 @@
-import { notFound } from 'next/navigation';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
 import { PublicCourseDetails } from './course-details-client';
 import { Button } from '@/components/ui/button';
@@ -16,13 +17,20 @@ export const dynamic = 'force-dynamic';
 
 export default async function CourseDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ courseId: string }>;
+  searchParams: Promise<{ preview?: string }>;
 }) {
   const { courseId } = await params;
+  const { preview } = await searchParams;
+  const session = await getServerSession(authOptions);
+  const isInstructorPreview = preview === '1' && session?.user?.role === 'INSTRUCTOR';
 
   const courseData = await prisma.course.findUnique({
-    where: { id: courseId, status: 'APPROVED' },
+    where: isInstructorPreview
+      ? { id: courseId, OR: [{ status: 'APPROVED' }, { instructor: { userId: session.user.id } }] }
+      : { id: courseId, status: 'APPROVED' },
     include: {
       instructor: {
         select: {
@@ -134,7 +142,16 @@ export default async function CourseDetailPage({
   return (
     <div className="min-h-screen bg-grey-light">
       <div className="max-w-7xl mx-auto px-4 py-8">
-        <PublicCourseDetails course={course} />
+        {isInstructorPreview && (
+          <p className="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+            Course preview{courseData.status !== 'APPROVED' ? ' - this course is not published.' : '.'}
+          </p>
+        )}
+        <PublicCourseDetails
+          course={course}
+          userRole={session?.user?.role}
+          shareEnabled={courseData.status === 'APPROVED'}
+        />
       </div>
     </div>
   );

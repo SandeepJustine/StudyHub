@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import { redirect } from 'next/navigation';
 import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { CourseShareButton } from '@/components/features/course/course-share-button';
 import { Badge } from '@/components/ui/badge';
 import { BookOpen, Plus, Eye } from 'lucide-react';
 import { formatCurrency } from '@/utils/formatters';
@@ -160,15 +161,14 @@ export default async function InstructorCoursesPage({
                   )}
                 </div>
 
-                <div className="flex gap-2">
-                  <Link href={`/instructor/courses/${course.id}`}>
-                    <Button variant="outline" size="sm" className="flex-1">
-                      Edit
-                    </Button>
+                <div className="flex flex-wrap items-start gap-2">
+                  <Link href={`/instructor/courses/${course.id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    Edit
                   </Link>
-                  <Button variant="ghost" size="sm" className="flex-1">
+                  <Link href={`/courses/${encodeURIComponent(course.id)}?preview=1`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                     Preview
-                  </Button>
+                  </Link>
+                  <CourseShareButton courseId={course.id} title={course.title} size="sm" disabled={course.status !== 'APPROVED'} />
                 </div>
               </CardContent>
             </Card>

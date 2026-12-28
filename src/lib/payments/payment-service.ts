@@ -14,6 +14,8 @@ import { MpambaAdapter } from './adapters/tnm-mpamba.adapter';
 import { PayChanguAdapter } from './adapters/paychangu.adapter';
 import { BankTransferAdapter } from './adapters/bank-transfer.adapters';
 import { logger } from '@/lib/utils/logger';
+import { reserveCoursePayment } from '@/lib/courses/payment-reservation';
+import type { Prisma } from '@prisma/client';
 
 export class PaymentService {
   private providers: Map<PaymentMethod, PaymentProvider> = new Map();
@@ -25,12 +27,12 @@ export class PaymentService {
   }
 
   /**
-   * In development mode, payments are simulated as successful so that
+   * When explicitly enabled in development, payments are simulated so that
    * the full payment → verification → enrollment/subscription flow
    * can be tested end-to-end without real PayChangu API calls.
    */
   private get isDevMode(): boolean {
-     return process.env.NODE_ENV === 'development' && process.env.PAYMENT_SIMULATION_ENABLED !== 'false';
+     return process.env.NODE_ENV === 'development' && process.env.PAYMENT_SIMULATION_ENABLED === 'true';
   }
 
   /**
@@ -38,7 +40,7 @@ export class PaymentService {
    */
   private initializeProviders() {
     // Card Payment (PayChangu handles Visa/Mastercard)
-    if (process.env.PAYCHANGU_SECRET_KEY) {
+    if (process.env.PAYCHANGU_SECRET_KEY || this.isDevMode) {
       const payChangu = new PayChanguAdapter();
       this.providers.set('PAYCHANGU', payChangu);
       this.providers.set('VISA', payChangu);
@@ -46,15 +48,6 @@ export class PaymentService {
 
       // Mobile money via PayChangu — register when PayChangu is configured
       this.providers.set('AIRTEL_MONEY', new AirtelMoneyAdapter());
-      this.providers.set('TNM_MPAMBA', new MpambaAdapter());
-    }
-
-    // Mobile Money Providers (standalone — only if direct API keys are set)
-    if (process.env.AIRTEL_API_KEY) {
-      this.providers.set('AIRTEL_MONEY', new AirtelMoneyAdapter());
-    }
-
-    if (process.env.TNM_API_KEY) {
       this.providers.set('TNM_MPAMBA', new MpambaAdapter());
     }
 
@@ -77,6 +70,19 @@ export class PaymentService {
       throw new AppError('Invalid payment amount', 'INVALID_AMOUNT', 400);
     }
 
+    if (metadata?.type === 'course_enrollment' &&
+        (typeof metadata.courseId !== 'string' || !metadata.courseId ||
+         !['AIRTEL_MONEY', 'TNM_MPAMBA'].includes(method))) {
+      throw new AppError('Invalid course payment details', 'INVALID_COURSE_PAYMENT', 400);
+    }
+    if (metadata?.type === 'course_enrollment') {
+      const phone = typeof metadata.phone === 'string' ? metadata.phone.replace(/\s/g, '') : '';
+      const valid = method === 'AIRTEL_MONEY'
+        ? /^(099|098|\+26599|\+26598)\d{7}$/.test(phone)
+        : /^(088|\+26588)\d{7}$/.test(phone);
+      if (!valid) throw new AppError('Enter a valid phone number for the selected payment method', 'INVALID_PHONE', 400);
+    }
+
     // Get provider
     const provider = this.getProvider(method);
 
@@ -84,8 +90,7 @@ export class PaymentService {
     const reference = this.generateReference();
 
     // Create transaction record
-    const transaction = await prisma.transaction.create({
-      data: {
+    const transactionData: Prisma.TransactionUncheckedCreateInput = {
         userId,
         amount,
         currency: 'MWK',
@@ -97,8 +102,12 @@ export class PaymentService {
         ...(metadata?.instructorId && {
           instructorId: metadata.instructorId,
         }),
-      },
-    });
+        ...(metadata?.type === 'course_enrollment' && metadata.courseId && { courseId: metadata.courseId }),
+    };
+    const isCoursePayment = metadata?.type === 'course_enrollment' && Boolean(metadata.courseId);
+    const transaction = isCoursePayment && metadata?.courseId
+      ? await reserveCoursePayment(userId, metadata.courseId, transactionData)
+      : await prisma.transaction.create({ data: transactionData });
 
     logger.info('Transaction created', { transactionId: transaction.id, reference, method });
 
@@ -120,8 +129,8 @@ export class PaymentService {
 
       if (result.success) {
         // Update transaction with provider reference
-        await prisma.transaction.update({
-          where: { id: transaction.id },
+        await prisma.transaction.updateMany({
+          where: { id: transaction.id, status: 'PENDING' },
           data: {
             providerRef: result.providerReference,
             metadata: {
@@ -143,6 +152,14 @@ export class PaymentService {
         }
       }
 
+      if (!result.success && isCoursePayment) {
+        logger.warn('Course payment initiation has an uncertain outcome; leaving it pending', { transactionId: transaction.id, reference });
+        throw new AppError(
+          'Payment status is uncertain. Check the existing payment or contact support before trying again.',
+          'PAYMENT_UNCERTAIN', 409,
+        );
+      }
+
       return {
         ...result,
         reference,
@@ -150,6 +167,14 @@ export class PaymentService {
       };
     } catch (error: any) {
       logger.error('Payment processing failed', error, { transactionId: transaction.id, reference, method });
+
+      // An initiation timeout can occur after the provider accepted a charge.
+      if (isCoursePayment) {
+        throw new AppError(
+          'Payment status is uncertain. Check the existing payment or contact support before trying again.',
+          'PAYMENT_UNCERTAIN', 409,
+        );
+      }
 
       // Mark transaction as failed
       await prisma.transaction.update({
@@ -191,6 +216,10 @@ export class PaymentService {
       };
     }
 
+    if (transaction.courseId && ['MANUAL_PAYMENT', 'SCHOOL_INVOICE'].includes(transaction.paymentMethod)) {
+      throw new AppError('This payment requires administrator review', 'MANUAL_REVIEW_REQUIRED', 409);
+    }
+
     const provider = this.getProvider(transaction.paymentMethod);
     logger.info('Verifying payment', { reference, method: transaction.paymentMethod });
     const verification = await provider.verifyPayment(reference);
@@ -211,6 +240,13 @@ export class PaymentService {
     transactionId: string,
     verification: PaymentVerification
   ) {
+    const current = await prisma.transaction.findUnique({ where: { id: transactionId } });
+    const currentMetadata = current?.metadata;
+    if (currentMetadata && typeof currentMetadata === 'object' && !Array.isArray(currentMetadata) &&
+        currentMetadata.type === 'course_enrollment') {
+      return this.completeCourseTransaction(transactionId, verification);
+    }
+
     const transaction = await prisma.transaction.update({
       where: { id: transactionId, status: { not: 'COMPLETED' } },
       data: {
@@ -281,73 +317,6 @@ export class PaymentService {
           });
         }
       }
-    } else if (metadata?.type === 'course_enrollment' && metadata.courseId) {
-      // Create enrollment record when payment is confirmed
-      const studentProfile = await prisma.student.findUnique({
-        where: { userId: transaction.userId },
-        select: { id: true },
-      });
-
-      if (!studentProfile) {
-        logger.warn('Student profile not found for enrollment', { userId: transaction.userId, courseId: metadata.courseId });
-      } else {
-        const existingEnrollment = await prisma.enrollment.findFirst({
-          where: {
-            studentId: studentProfile.id,
-            courseId: metadata.courseId,
-          },
-        });
-
-        let enrollment = null;
-        if (!existingEnrollment) {
-          const course = await prisma.course.findUnique({
-            where: { id: metadata.courseId },
-            select: { modules: { select: { id: true } }, instructorId: true },
-          });
-
-          if (course) {
-            enrollment = await prisma.enrollment.create({
-              data: {
-                studentId: studentProfile.id,
-                courseId: metadata.courseId,
-                totalModules: course.modules.length,
-                startedAt: new Date(),
-              },
-            });
-
-            await prisma.course.update({
-              where: { id: metadata.courseId },
-              data: { studentsCount: { increment: 1 } },
-            });
-
-            if (course.instructorId) {
-              await prisma.instructor.update({
-                where: { id: course.instructorId },
-                data: { studentsCount: { increment: 1 } },
-              });
-            }
-
-            logger.info('Enrollment created from webhook verification', { transactionId, courseId: metadata.courseId, userId: transaction.userId });
-          }
-        } else {
-          enrollment = existingEnrollment;
-          logger.info('Enrollment already exists for course enrollment payment', { transactionId, courseId: metadata.courseId });
-        }
-
-        // Link transaction to enrollment
-        if (enrollment) {
-          await prisma.transaction.update({
-            where: { id: transaction.id },
-            data: {
-              courseId: metadata.courseId,
-              metadata: {
-                ...(transaction.metadata as any),
-                enrollmentId: enrollment.id,
-              },
-            },
-          });
-        }
-      }
     }
 
     // Calculate revenue share if applicable (also sets transaction.instructorPayout)
@@ -366,6 +335,101 @@ export class PaymentService {
     }
 
     return transaction;
+  }
+
+  async completeManualCoursePayment(transactionId: string) {
+    return this.completeCourseTransaction(transactionId, { verified: true, status: 'COMPLETED' }, true);
+  }
+
+  private async completeCourseTransaction(transactionId: string, verification: PaymentVerification, manual = false) {
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Transaction" WHERE "id" = ${transactionId} FOR UPDATE`;
+      const transaction = await tx.transaction.findUnique({ where: { id: transactionId } });
+      if (!transaction) throw new AppError('Transaction not found', 'NOT_FOUND', 404);
+      if (transaction.status === 'COMPLETED') return { transaction, completed: false };
+      if (transaction.status !== 'PENDING') {
+        throw new AppError('Payment requires manual reconciliation', 'PAYMENT_RECONCILIATION_REQUIRED', 409);
+      }
+
+      const metadata = transaction.metadata;
+      if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) ||
+          (manual && transaction.paymentMethod !== 'MANUAL_PAYMENT') ||
+          (!manual && ['MANUAL_PAYMENT', 'SCHOOL_INVOICE'].includes(transaction.paymentMethod))) {
+        throw new AppError('Invalid course payment record', 'INVALID_PAYMENT', 500);
+      }
+      const courseId = manual ? transaction.courseId : metadata.courseId;
+      if (typeof courseId !== 'string' || (!manual && metadata.type !== 'course_enrollment') ||
+          (transaction.courseId !== null && transaction.courseId !== courseId)) {
+        throw new AppError('Invalid course payment record', 'INVALID_PAYMENT', 500);
+      }
+      const details = verification.metadata;
+      const simulated = this.isDevMode && details?.simulated === true;
+      if (!verification.verified || verification.status !== 'COMPLETED' ||
+          (!manual && !simulated && (!details || Number(details.amount) !== transaction.amount ||
+            details.currency !== transaction.currency || details.charge_id !== transaction.reference))) {
+        throw new AppError('Payment confirmation does not match the transaction', 'PAYMENT_MISMATCH', 409);
+      }
+
+      const student = await tx.student.findUnique({ where: { userId: transaction.userId }, select: { id: true } });
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { instructorId: true, modules: { select: { id: true } }, instructor: { select: { revenueShare: true } } },
+      });
+      if (!student || !course) throw new AppError('Payment requires manual reconciliation', 'PAYMENT_RECONCILIATION_REQUIRED', 409);
+
+      const created = await tx.enrollment.createMany({
+        data: [{ studentId: student.id, courseId, totalModules: course.modules.length, completedModules: [], startedAt: new Date() }],
+        skipDuplicates: true,
+      });
+      const enrollment = await tx.enrollment.findUniqueOrThrow({
+        where: { studentId_courseId: { studentId: student.id, courseId } },
+        select: { id: true },
+      });
+      if (created.count) {
+        await tx.course.update({ where: { id: courseId }, data: { studentsCount: { increment: 1 } } });
+      }
+      const revenueShare = course.instructor.revenueShare ?? 0.70;
+      if (!Number.isFinite(revenueShare) || revenueShare < 0 || revenueShare > 1) {
+        throw new AppError('Payment requires manual reconciliation', 'PAYMENT_RECONCILIATION_REQUIRED', 409);
+      }
+      const instructorPayout = Math.floor(transaction.amount * revenueShare);
+      await tx.instructor.update({
+        where: { id: course.instructorId },
+        data: {
+          ...(created.count ? { studentsCount: { increment: 1 } } : {}),
+          totalEarnings: { increment: transaction.amount },
+          pendingEarnings: { increment: instructorPayout },
+        },
+      });
+      const updated = await tx.transaction.update({
+        where: { id: transactionId },
+        data: {
+          status: 'COMPLETED',
+          courseId,
+          completedAt: new Date(),
+          providerRef: verification.providerReference ?? transaction.providerRef,
+          revenueSplit: revenueShare,
+          platformFee: transaction.amount - instructorPayout,
+          instructorPayout,
+          metadata: { ...metadata, verification: JSON.parse(JSON.stringify(verification)), enrollmentId: enrollment.id },
+        },
+      });
+      return { transaction: updated, completed: true };
+    });
+
+    if (outcome.completed) {
+      try {
+        await this.notificationService.sendPaymentConfirmation(outcome.transaction.userId, {
+          amount: outcome.transaction.amount,
+          planName: outcome.transaction.description || 'Purchase',
+          paymentMethod: outcome.transaction.paymentMethod,
+          transactionReference: outcome.transaction.reference,
+        });
+      } catch (error) {
+        logger.error('Course payment confirmation notification failed', error instanceof Error ? error : new Error(String(error)), { transactionId });
+      }
+    }
+    return outcome.transaction;
   }
 
   /**
@@ -479,18 +543,21 @@ export class PaymentService {
     const status = payload.data?.status || payload.status;
     const eventType = payload.event_type || payload.type;
 
-    if (!chargeId) {
-      logger.warn('Webhook received with no chargeId', { method });
+    if (typeof chargeId !== 'string' || !chargeId || typeof status !== 'string' || !status) {
+      logger.warn('Webhook received without a valid charge ID or status', { method });
       return;
     }
 
     // Find transaction by provider reference
+    const transactionReference = payload.data?.trans_id;
     const transaction = await prisma.transaction.findFirst({
       where: {
         OR: [
           { providerRef: chargeId },
           { reference: chargeId },
-          { providerRef: payload.data?.trans_id },
+          ...(typeof transactionReference === 'string' && transactionReference
+            ? [{ providerRef: transactionReference }]
+            : []),
         ],
       },
     });
@@ -501,17 +568,24 @@ export class PaymentService {
     }
 
     const normalizedStatus = this.normalizeStatus(status);
+    const metadata = transaction.metadata;
+    const coursePayment = metadata && typeof metadata === 'object' && !Array.isArray(metadata) &&
+      metadata.type === 'course_enrollment';
 
     // Only update if status changed
     if (transaction.status !== normalizedStatus) {
       if (normalizedStatus === 'COMPLETED') {
-        await this.completeTransaction(transaction.id, {
-          verified: true,
-          status: 'COMPLETED',
-          providerReference: chargeId,
-          metadata: payload,
-        });
+        const verification = coursePayment
+          ? await this.getProvider(transaction.paymentMethod).verifyPayment(transaction.reference)
+          : { verified: true, status: 'COMPLETED' as const, providerReference: chargeId, metadata: payload };
+        if (verification.verified && verification.status === 'COMPLETED') {
+          await this.completeTransaction(transaction.id, verification);
+        }
       } else if (normalizedStatus === 'FAILED') {
+        if (coursePayment) {
+          logger.warn('Course payment failure requires reconciliation', { transactionId: transaction.id });
+          return;
+        }
         await prisma.transaction.update({
           where: { id: transaction.id },
           data: {
@@ -556,7 +630,9 @@ export class PaymentService {
         if (verification.verified && verification.status === 'COMPLETED') {
           await this.completeTransaction(transaction.id, verification);
           results.verified++;
-        } else if (verification.status === 'FAILED') {
+        } else if (verification.status === 'FAILED' &&
+          !(transaction.metadata && typeof transaction.metadata === 'object' &&
+            !Array.isArray(transaction.metadata) && transaction.metadata.type === 'course_enrollment')) {
           await prisma.transaction.update({
             where: { id: transaction.id },
             data: {

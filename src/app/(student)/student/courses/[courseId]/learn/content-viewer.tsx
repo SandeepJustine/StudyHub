@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import ReactMarkdown from 'react-markdown';
 import { VideoPlayer } from '@/components/features/content/video-player';
 import { AudioPlayer } from '@/components/features/content/audio-player';
 import { PDFViewer } from '@/components/features/content/pdf-viewer';
@@ -104,6 +105,7 @@ export default function ContentViewer({
   courseId,
 }: ContentViewerProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const router = useRouter();
 
@@ -139,6 +141,7 @@ export default function ContentViewer({
   };
 
   const handleNavigateModule = (moduleId: string) => {
+    setIsMobileSidebarOpen(false);
     router.push(`/student/courses/${courseId}/learn?module=${moduleId}`);
   };
 
@@ -162,8 +165,9 @@ export default function ContentViewer({
   // Derived state
   // ------------------------------------------------------------------
 
-  if (!currentModule) return null;
-  const currentIndex = course.modules.findIndex((m) => m.id === currentModule.id);
+  const currentIndex = currentModule
+    ? course.modules.findIndex((m) => m.id === currentModule.id)
+    : -1;
   const canGoPrevious = currentIndex > 0;
   const canGoNext = currentIndex < course.modules.length - 1;
   const isCurrentModuleCompleted = moduleProgress?.completed || false;
@@ -186,12 +190,14 @@ export default function ContentViewer({
         const isYouTube = moduleContent.url && isYouTubeUrl(moduleContent.url);
 
         return (
-          <div className="w-full h-full">
-            <VideoPlayer
-              url={moduleContent.url}
-              poster={moduleContent.thumbnail}
-              onComplete={handleComplete}
-            />
+          <div className="w-full">
+            <div className="aspect-video w-full">
+              <VideoPlayer
+                url={moduleContent.url}
+                poster={moduleContent.thumbnail}
+                onComplete={handleComplete}
+              />
+            </div>
             {!isYouTube && (
               <div className="mt-4">
                 <button
@@ -227,11 +233,13 @@ export default function ContentViewer({
 
       case 'TEXT':
         return (
-          <div className="prose prose-lg max-w-none">
+          <div className="prose max-w-none break-words prose-pre:overflow-x-auto prose-img:max-w-full sm:prose-lg">
             {moduleContent.format === 'HTML' ? (
-              <div dangerouslySetInnerHTML={{ __html: moduleContent.content || '' }} />
+              <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: moduleContent.content || '' }} />
             ) : (
-              <div>{moduleContent.content}</div>
+              <div className="[&_p]:whitespace-pre-line">
+                <ReactMarkdown>{moduleContent.content || ''}</ReactMarkdown>
+              </div>
             )}
             {moduleContent.estimatedReadTime && (
               <p className="text-sm text-grey-medium mt-4">
@@ -389,18 +397,37 @@ export default function ContentViewer({
   // ------------------------------------------------------------------
 
   return (
-    <div className="flex h-screen bg-grey-light">
+    <div className="relative flex h-[70vh] min-h-[28rem] bg-grey-light md:h-[calc(100vh-12rem)]">
       {/* ── Sidebar ────────────────────────────────────────────── */}
+      {isMobileSidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close course content"
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={() => setIsMobileSidebarOpen(false)}
+        />
+      )}
       <div
+        id="course-content-sidebar"
         className={`${
-          isSidebarOpen ? 'w-80' : 'w-0'
-        } transition-all duration-300 overflow-hidden bg-white border-r border-grey-light flex flex-col`}
+          isMobileSidebarOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        } fixed inset-y-0 left-0 z-50 flex w-80 max-w-[85vw] flex-col overflow-hidden border-r border-grey-light bg-white transition-transform duration-300 md:relative md:inset-auto md:z-auto md:max-w-none md:translate-x-0 md:transition-all ${
+          isSidebarOpen ? 'md:visible md:w-80 md:shrink-0' : 'md:invisible md:w-0 md:border-r-0'
+        }`}
       >
         <div className="p-4 border-b border-grey-light flex items-center justify-between">
           <h3 className="font-semibold text-navy">Course Content</h3>
           <button
+            onClick={() => setIsMobileSidebarOpen(false)}
+            aria-label="Close course content"
+            className="rounded p-2 hover:bg-grey-light/50 md:hidden"
+          >
+            <X size={16} />
+          </button>
+          <button
             onClick={() => setIsSidebarOpen(false)}
-            className="p-1 hover:bg-grey-light/50 rounded"
+            aria-label="Close course content"
+            className="hidden rounded p-2 hover:bg-grey-light/50 md:block"
           >
             <X size={16} />
           </button>
@@ -481,25 +508,37 @@ export default function ContentViewer({
       </div>
 
       {/* ── Main content ───────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Header */}
-        <div className="bg-white border-b border-grey-light p-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex shrink-0 flex-col gap-3 border-b border-grey-light bg-white p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex min-w-0 w-full items-start gap-2 sm:gap-3 xl:w-auto xl:flex-1">
+            <button
+              onClick={() => setIsMobileSidebarOpen(true)}
+              aria-label="Open course content"
+              aria-controls="course-content-sidebar"
+              aria-expanded={isMobileSidebarOpen}
+              className="shrink-0 rounded p-2 hover:bg-grey-light/50 md:hidden"
+            >
+              <Menu size={20} />
+            </button>
             {!isSidebarOpen && (
               <button
                 onClick={() => setIsSidebarOpen(true)}
-                className="p-1 hover:bg-grey-light/50 rounded"
+                aria-label="Open course content"
+                aria-controls="course-content-sidebar"
+                aria-expanded={isSidebarOpen}
+                className="hidden shrink-0 rounded p-2 hover:bg-grey-light/50 md:block"
               >
                 <Menu size={20} />
               </button>
             )}
-            <div>
-              <h1 className="text-lg font-bold text-navy">{course.title}</h1>
-              <p className="text-sm text-grey-medium">{currentModule.title}</p>
+            <div className="min-w-0 flex-1">
+              <h1 className="break-words text-base font-bold leading-snug text-navy sm:text-lg">{course.title}</h1>
+              <p className="mt-1 break-words text-sm leading-snug text-grey-medium">{currentModule.title}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex w-full items-center xl:w-auto xl:shrink-0">
             {isCurrentModuleCompleted ? (
               <span className="flex items-center gap-1 text-green text-sm">
                 <CheckCircle size={16} />
@@ -509,7 +548,7 @@ export default function ContentViewer({
               <button
                 onClick={handleComplete}
                 disabled={isCompleting}
-                className="px-4 py-2 bg-navy text-white rounded-lg hover:bg-navy-light transition-colors disabled:opacity-50"
+                className="w-full rounded-lg bg-navy px-4 py-2 text-white transition-colors hover:bg-navy-light disabled:opacity-50 xl:w-auto"
               >
                 {isCompleting ? 'Completing...' : 'Mark as Complete'}
               </button>
@@ -518,7 +557,7 @@ export default function ContentViewer({
         </div>
 
         {/* Content area */}
-        <div className="flex-1 overflow-y-auto p-6">{renderContent()}</div>
+        <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-6">{renderContent()}</div>
 
         {/* Footer navigation */}
         <div className="bg-white border-t border-grey-light p-4 flex items-center justify-between">

@@ -1,16 +1,74 @@
 // studyhub/src/app/api/courses/[courseId]/progress/route.ts
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import { prisma } from '@/lib/prisma';
+
+export async function GET(
+  req: Request,
+  { params }: { params: Promise<{ courseId: string }> }
+) {
+  try {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { courseId } = await params;
+
+    const student = await prisma.student.findUnique({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+
+    if (!student) {
+      return NextResponse.json({ error: 'Student profile not found' }, { status: 400 });
+    }
+
+    const enrollment = await prisma.enrollment.findFirst({
+      where: { studentId: student.id, courseId },
+      select: {
+        id: true,
+        progress: true,
+        completedModules: true,
+        completedAt: true,
+        startedAt: true,
+        totalModules: true,
+      },
+    });
+
+    if (!enrollment) {
+      return NextResponse.json({
+        success: true,
+        data: { progress: 0, completedModules: [], completedAt: null, startedAt: null, totalModules: 0 },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        progress: enrollment.progress,
+        completedModules: enrollment.completedModules || [],
+        completedAt: enrollment.completedAt,
+        startedAt: enrollment.startedAt,
+        totalModules: enrollment.totalModules,
+      },
+    });
+  } catch (error: any) {
+    console.error('Progress fetch error:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to fetch progress' },
+      { status: 500 }
+    );
+  }
+}
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ courseId: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -19,7 +77,7 @@ export async function POST(
     
     // Get student profile
     const student = await prisma.student.findUnique({ 
-      where: { userId: session.user.id },
+      where: { userId: user.id },
       select: { id: true }
     });
     

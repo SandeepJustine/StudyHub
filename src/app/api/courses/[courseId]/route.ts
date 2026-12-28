@@ -12,9 +12,46 @@ export async function GET(
     const { courseId } = await params;
     const course = await courseService.getCourseById(courseId);
 
+    if (course.status !== 'APPROVED') {
+      return NextResponse.json({ error: 'Course not found' }, { status: 404 });
+    }
+
     return NextResponse.json({
       success: true,
-      data: course,
+      data: {
+        id: course.id,
+        title: course.title,
+        description: course.description,
+        subject: course.subject,
+        examBoard: course.examBoard,
+        grade: course.grade,
+        price: course.price,
+        status: course.status,
+        thumbnail: course.thumbnail,
+        duration: course.duration,
+        language: course.language,
+        tags: course.tags,
+        rating: course.rating,
+        reviewsCount: course.reviewsCount,
+        studentsCount: course.studentsCount,
+        instructor: {
+          id: course.instructor.id,
+          bio: course.instructor.bio,
+          expertise: course.instructor.expertise,
+          isVerified: course.instructor.isVerified,
+          coursesCount: course.instructor.coursesCount,
+          studentsCount: course.instructor.studentsCount,
+          rating: course.instructor.rating,
+          user: {
+            id: course.instructor.user.id,
+            fullName: course.instructor.user.fullName,
+            avatar: course.instructor.user.avatar,
+          },
+        },
+        modules: course.modules.map(({ id, title, description, contentType, duration, isPreview, order }) => ({
+          id, title, description, contentType, duration, isPreview, order,
+        })),
+      },
     });
 
   } catch (error: any) {

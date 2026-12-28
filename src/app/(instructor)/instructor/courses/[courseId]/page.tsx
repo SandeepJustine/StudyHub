@@ -142,6 +142,11 @@ export default async function InstructorCourseDetailPage({
                 <Edit size={14} className="mr-1" /> Edit Course
               </Button>
             </Link>
+            {course.status === 'APPROVED' && (
+              <Link href={`/instructor/courses/${course.id}/discussions`}>
+                <Button variant="outline" size="sm">Course Discussions</Button>
+              </Link>
+            )}
             <Link href={`/instructor/courses/${course.id}/quiz/new`}>
               <Button variant="outline" size="sm">
                 <Plus size={14} className="mr-1" /> Add Quiz
