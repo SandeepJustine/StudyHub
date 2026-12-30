@@ -141,8 +141,8 @@ export default async function StudentLiveClassesPage() {
                     </div>
                   </div>
                   <div className="flex flex-col gap-2 ml-4">
-                    <Link href={`/student/live-classes/${cls.id}`}>
-                      <Button variant="outline" size="sm"><Eye size={14} className="mr-1" />Details</Button>
+                    <Link href={`/student/live-classes/${cls.id}/join`}>
+                      <Button variant="outline" size="sm"><Play size={14} className="mr-1" />Join class</Button>
                     </Link>
                     <Button variant="ghost" size="sm" disabled>
                       <Calendar size={14} className="mr-1" /> Starts {formatDate(cls.scheduledAt)}
@@ -189,6 +189,3 @@ export default async function StudentLiveClassesPage() {
     </div>
   );
 }
-
-// Missing import
-import { Eye } from 'lucide-react';

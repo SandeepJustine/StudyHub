@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
 import { instructorService } from '@/lib/instructor/instructor-service';
+import { validateMeetingLink } from '@/lib/live-classes/meeting-link';
 
 /**
  * GET /api/instructor/live-classes
@@ -53,7 +54,14 @@ export async function POST(req: Request) {
     const instructor = await instructorService.resolveByUserId(session.user.id);
 
     const body = await req.json();
-    const { title, description, subject, scheduledAt, duration, maxParticipants, courseId, meetingLink } = body;
+    const { title, description, subject, scheduledAt, duration, maxParticipants, courseId, meetingLink, meetingProvider } = body;
+
+    let validatedMeetingLink: string | null;
+    try {
+      validatedMeetingLink = validateMeetingLink(meetingLink, meetingProvider);
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid meeting link' }, { status: 400 });
+    }
 
     if (!title || !scheduledAt || !duration) {
       return NextResponse.json(
@@ -72,7 +80,7 @@ export async function POST(req: Request) {
         scheduledAt: new Date(scheduledAt),
         duration: parseInt(duration, 10),
         maxParticipants: maxParticipants || 100,
-        meetingLink: meetingLink || null,
+        meetingLink: validatedMeetingLink,
         status: 'scheduled',
       },
     });

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
+import { getMeetingLink, validateMeetingLink } from '@/lib/live-classes/meeting-link';
 
 /**
  * GET /api/live-classes
@@ -47,7 +48,10 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       success: true,
-      data: classes,
+      data: classes.map((liveClass) => ({
+        ...liveClass,
+        joinUrl: liveClass.meetingLink?.trim() || getMeetingLink(liveClass.id, null),
+      })),
       stats: {
         total,
         liveNow: liveCount,
@@ -78,9 +82,16 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { title, description, subject, scheduledAt, duration, maxParticipants, courseId, meetingLink } = body;
+    const { title, description, subject, scheduledAt, duration, maxParticipants, courseId, meetingLink, meetingProvider } = body;
 
-    if (!title || !subject || !scheduledAt || !duration) {
+    let validatedMeetingLink: string | null;
+    try {
+      validatedMeetingLink = validateMeetingLink(meetingLink, meetingProvider);
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid meeting link' }, { status: 400 });
+    }
+
+    if (!title || !scheduledAt || !duration) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
@@ -99,11 +110,11 @@ export async function POST(req: Request) {
         courseId: courseId || null,
         title,
         description: description || '',
-        subject,
+        subject: subject || null,
         scheduledAt: new Date(scheduledAt),
         duration: parseInt(duration),
         maxParticipants: maxParticipants || 100,
-        meetingLink: meetingLink || '',
+        meetingLink: validatedMeetingLink,
         status: 'scheduled',
       },
     });

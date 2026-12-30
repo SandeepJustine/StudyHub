@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
+import { getMeetingLink } from '@/lib/live-classes/meeting-link';
 
 /**
  * GET /api/live-classes/[classId]
@@ -33,7 +34,10 @@ export async function GET(
       return NextResponse.json({ error: 'Live class not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, data: liveClass });
+    return NextResponse.json({
+      success: true,
+      data: { ...liveClass, joinUrl: liveClass.meetingLink?.trim() || getMeetingLink(classId, null) },
+    });
 
   } catch (error) {
     console.error('Live class detail error:', error);

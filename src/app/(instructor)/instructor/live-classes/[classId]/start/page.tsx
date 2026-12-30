@@ -6,31 +6,26 @@ import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { LiveClassStarter } from '@/components/live-classes/live-class-starter';
+import { getMeetingLink } from '@/lib/live-classes/meeting-link';
+import type { LiveClass } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
 
-export default async function StartLiveClassPage({ params }: { params: { classId: string } }) {
+export default async function StartLiveClassPage({ params }: { params: Promise<{ classId: string }> }) {
   const session = await getServerSession(authOptions);
   if (!session?.user) redirect('/auth/login');
   if (session.user.role !== 'INSTRUCTOR') redirect(`/${session.user.role.toLowerCase()}/dashboard`);
 
-  const { classId } = params;
+  const { classId } = await params;
 
-  let liveClass: any = null;
+  let liveClass: LiveClass | null;
   try {
-    liveClass = await prisma.liveClass.findUnique({
-      where: { id: classId },
+    liveClass = await prisma.liveClass.findFirst({
+      where: { id: classId, instructor: { userId: session.user.id } },
     });
-
-    // Update status to live
-    if (liveClass && liveClass.status === 'scheduled') {
-      await prisma.liveClass.update({
-        where: { id: classId },
-        data: { status: 'live' },
-      });
-    }
   } catch (error) {
     console.error('Failed to fetch live class:', error);
+    return <div className="p-6" role="alert">Unable to load the class. Please try again.</div>;
   }
 
   if (!liveClass) {
@@ -45,6 +40,26 @@ export default async function StartLiveClassPage({ params }: { params: { classId
     );
   }
 
+  if (liveClass.status !== 'scheduled' && liveClass.status !== 'live') {
+    return <div className="p-6">This class has ended or was cancelled. <Link href="/instructor/live-classes">Back to live classes</Link></div>;
+  }
+  let meetingLink: string;
+  try {
+    meetingLink = getMeetingLink(classId, liveClass.meetingLink);
+  } catch {
+    return <div className="p-6" role="alert">This class has an invalid meeting link. Contact support or schedule a new class.</div>;
+  }
+  if (liveClass.status === 'scheduled') {
+    try {
+      await prisma.liveClass.update({
+        where: { id: classId },
+        data: { status: 'live' },
+      });
+    } catch (error) {
+      console.error('Failed to start live class:', error);
+      return <div className="p-6" role="alert">Unable to start the class. Please try again.</div>;
+    }
+  }
   const roomName = `studyhub-class-${classId}`;
   const displayName = session.user.name || 'Instructor';
 
@@ -53,8 +68,10 @@ export default async function StartLiveClassPage({ params }: { params: { classId
       roomName={roomName}
       displayName={displayName}
       email={session.user.email || ''}
-      subject={liveClass.title || liveClass.subject}
+      subject={liveClass.title}
       classId={classId}
+      meetingLink={meetingLink}
+      external={Boolean(liveClass.meetingLink?.trim())}
     />
   );
 }

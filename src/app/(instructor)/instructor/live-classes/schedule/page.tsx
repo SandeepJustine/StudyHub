@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Toast } from '@/components/ui/toast';
 import { Video, Send, ArrowLeft, Loader2, Calendar, Clock, Users } from 'lucide-react';
 import Link from 'next/link';
+import type { MeetingProvider } from '@/lib/live-classes/meeting-link';
 
 export default function ScheduleLiveClassPage() {
   const router = useRouter();
@@ -23,6 +24,8 @@ export default function ScheduleLiveClassPage() {
     time: '',
     duration: '60',
     maxParticipants: '100',
+    meetingProvider: 'jitsi' as MeetingProvider,
+    meetingLink: '',
   });
 
   if (status === 'loading') {
@@ -57,6 +60,8 @@ export default function ScheduleLiveClassPage() {
           scheduledAt: scheduledAt.toISOString(),
           duration: parseInt(formData.duration),
           maxParticipants: parseInt(formData.maxParticipants),
+          meetingProvider: formData.meetingProvider,
+          meetingLink: formData.meetingProvider === 'jitsi' ? null : formData.meetingLink.trim(),
         }),
       });
 
@@ -119,6 +124,35 @@ export default function ScheduleLiveClassPage() {
               value={formData.subject}
               onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
             />
+
+            <div>
+              <label htmlFor="meeting-provider" className="block text-sm font-medium text-grey-dark mb-1">Meeting provider</label>
+              <select
+                id="meeting-provider"
+                className="w-full px-4 py-3 border-2 border-grey-light rounded-lg text-sm"
+                value={formData.meetingProvider}
+                onChange={(e) => setFormData({ ...formData, meetingProvider: e.target.value as MeetingProvider })}
+              >
+                <option value="jitsi">StudyHub classroom (Jitsi)</option>
+                <option value="google-meet">Google Meet</option>
+                <option value="teams">Microsoft Teams</option>
+                <option value="other">Other meeting provider</option>
+              </select>
+            </div>
+            {formData.meetingProvider !== 'jitsi' && (
+              <Input
+                label="Meeting invitation link *"
+                type="url"
+                placeholder="https://..."
+                value={formData.meetingLink}
+                onChange={(e) => setFormData({ ...formData, meetingLink: e.target.value })}
+                required
+                helperText="Create the meeting with your provider first, then paste its complete HTTPS invitation link, including any passcode."
+              />
+            )}
+            <p className="text-sm text-grey-medium">
+              Students use the same meeting link in the in-app browser or their meeting app. Providers may require their own app or browser.
+            </p>
 
             <div className="grid grid-cols-2 gap-4">
               <Input

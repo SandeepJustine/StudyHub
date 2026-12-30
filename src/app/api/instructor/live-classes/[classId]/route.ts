@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
 import { instructorService } from '@/lib/instructor/instructor-service';
+import { validateMeetingLink } from '@/lib/live-classes/meeting-link';
 
 type Params = { params: Promise<{ classId: string }> };
 
@@ -62,12 +63,21 @@ export async function PUT(req: Request, { params }: Params) {
     const body = await req.json();
     const { status, recordingUrl, meetingLink, currentParticipants } = body;
 
+    let validatedMeetingLink: string | null | undefined;
+    if (meetingLink !== undefined) {
+      try {
+        validatedMeetingLink = validateMeetingLink(meetingLink);
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid meeting link' }, { status: 400 });
+      }
+    }
+
     const updated = await prisma.liveClass.update({
       where: { id: classId },
       data: {
         ...(status && { status }),
         ...(recordingUrl !== undefined && { recordingUrl }),
-        ...(meetingLink !== undefined && { meetingLink }),
+        ...(meetingLink !== undefined && { meetingLink: validatedMeetingLink }),
         ...(currentParticipants !== undefined && { currentParticipants }),
         updatedAt: new Date(),
       },

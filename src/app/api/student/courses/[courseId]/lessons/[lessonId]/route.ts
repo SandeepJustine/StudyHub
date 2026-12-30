@@ -15,7 +15,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ cour
       where: { id: lessonId, courseId, course: { status: 'APPROVED' } },
       select: {
         id: true, title: true, description: true, contentType: true,
-        contentUrl: true, contentData: true, duration: true, isPreview: true,
+        contentUrl: true, contentData: true, embedCode: true, thumbnailUrl: true,
+        duration: true, isPreview: true,
       },
     });
     if (!lesson) return NextResponse.json({ error: 'Lesson not found' }, { status: 404 });
@@ -40,6 +41,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ cour
         contentType: lesson.contentType,
         contentUrl: interactive ? null : lesson.contentUrl,
         contentData: interactive ? null : lesson.contentData,
+        embedCode: interactive ? null : lesson.embedCode,
+        thumbnailUrl: interactive ? null : lesson.thumbnailUrl,
         duration: lesson.duration,
         isPreview: lesson.isPreview,
         enrolled: Boolean(enrollment),
