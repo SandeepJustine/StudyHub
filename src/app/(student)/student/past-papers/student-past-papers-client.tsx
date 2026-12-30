@@ -97,7 +97,7 @@ export function StudentPastPapersClient({ pastPapers, canDownload }: StudentPast
 
       {selectedPaper && (
         <DocumentViewer
-          url={selectedPaper.fileUrl}
+          url={`/api/past-papers/${selectedPaper.id}/view`}
           title={selectedPaper.title}
           contentType={selectedPaper.contentType}
           canDownload={canDownload}

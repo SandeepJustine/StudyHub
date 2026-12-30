@@ -17,6 +17,16 @@ import { logger } from '@/lib/utils/logger';
 import { reserveCoursePayment } from '@/lib/courses/payment-reservation';
 import type { Prisma } from '@prisma/client';
 
+// Providers/merchant codes differ on the currency label (e.g. PayChangu returns
+// "MK" while the transaction was created with "MWK") for the same currency.
+const CURRENCY_ALIASES: Record<string, string> = { MWK: 'MK' };
+
+function sameCurrency(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const norm = (c: string) => CURRENCY_ALIASES[c.trim().toUpperCase()] ?? c.trim().toUpperCase();
+  return norm(a) === norm(b);
+}
+
 export class PaymentService {
   private providers: Map<PaymentMethod, PaymentProvider> = new Map();
   private notificationService: NotificationService;
@@ -366,7 +376,7 @@ export class PaymentService {
       const simulated = this.isDevMode && details?.simulated === true;
       if (!verification.verified || verification.status !== 'COMPLETED' ||
           (!manual && !simulated && (!details || Number(details.amount) !== transaction.amount ||
-            details.currency !== transaction.currency || details.charge_id !== transaction.reference))) {
+            !sameCurrency(details.currency, transaction.currency) || details.charge_id !== transaction.reference))) {
         throw new AppError('Payment confirmation does not match the transaction', 'PAYMENT_MISMATCH', 409);
       }
 

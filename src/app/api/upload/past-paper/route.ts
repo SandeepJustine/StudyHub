@@ -96,8 +96,8 @@ export async function POST(req: Request) {
       .replace(/-+/g, '-');
     const filename = `${timestamp}-${sanitizedName}`;
 
-    // Create upload directory
-    const uploadDir = join(process.cwd(), 'public', 'uploads', config.folder);
+    // Create upload directory outside `public/` so files are never served statically.
+    const uploadDir = join(process.cwd(), 'private', 'uploads', config.folder);
     await mkdir(uploadDir, { recursive: true });
 
     // Write file
@@ -105,9 +105,8 @@ export async function POST(req: Request) {
     const filePath = join(uploadDir, filename);
     await writeFile(filePath, buffer);
 
-    // Generate URLs
-    const baseUrl = process.env.NEXT_PUBLIC_URL || `http://localhost:3000`;
-    const fileUrl = `${baseUrl}/uploads/${config.folder}/${filename}`;
+    // Private, non-public reference; files are served only via gated endpoints.
+    const fileUrl = `/past-papers-files/${filename}`;
 
     return NextResponse.json({
       success: true,

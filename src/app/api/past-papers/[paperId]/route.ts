@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
-import { featureGating } from '@/lib/billing/feature-gating';
+import { getPastPaperAccess } from '@/lib/past-papers/access';
 
 /**
  * GET /api/past-papers/[paperId]
@@ -33,17 +33,14 @@ export async function GET(
       return NextResponse.json({ error: 'Past paper not found' }, { status: 404 });
     }
 
-    let canDownload = false;
-    if (session.user.role === 'STUDENT') {
-      const access = await featureGating.checkAccess(session.user.id, 'past_paper:download');
-      canDownload = access.hasAccess;
-    }
+    const access = await getPastPaperAccess(session.user.id, session.user.role);
 
     return NextResponse.json({
       success: true,
       data: {
         ...paper,
-        canDownload,
+        canView: access.canView,
+        canDownload: access.canDownload,
       },
     });
 

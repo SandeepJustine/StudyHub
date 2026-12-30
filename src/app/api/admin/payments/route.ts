@@ -187,9 +187,11 @@ export async function POST(req: Request) {
       },
     });
   } catch (error: any) {
+    // Preserve the real status (e.g. 409 PAYMENT_MISMATCH) instead of always 500.
+    const statusCode = error?.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
     return NextResponse.json(
       { error: error.message || 'Verification failed' },
-      { status: 500 }
+      { status: statusCode }
     );
   }
 }

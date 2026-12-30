@@ -290,7 +290,7 @@ export function InstructorPastPapersClient({ canUpload, myPapers, examBoards, su
       {/* Document Viewer */}
       {selectedPaper && (
         <DocumentViewer
-          url={selectedPaper.fileUrl}
+          url={`/api/past-papers/${selectedPaper.id}/view`}
           title={selectedPaper.title}
           contentType={selectedPaper.contentType}
           canDownload={true}

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth/auth-options';
+import { getCurrentUserFromRequest } from '@/lib/auth/with-auth';
 import { courseService } from '@/lib/courses/course-service';
 import { prisma } from '@/lib/prisma';
 import { AppError } from '@/lib/utils/errors';
@@ -11,8 +10,8 @@ export async function POST(
   { params }: { params: Promise<{ courseId: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
+    const user = await getCurrentUserFromRequest(req as any);
+    if (!user?.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -56,7 +55,7 @@ export async function POST(
     
     // Get student ID from session
     const student = await prisma.student.findUnique({
-      where: { userId: session.user.id },
+      where: { userId: user.id },
       select: { id: true }
     });
 

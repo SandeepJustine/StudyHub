@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth/auth-options';
 import prisma from '@/lib/utils/prisma';
 import { featureGating } from '@/lib/billing/feature-gating';
+import { getPastPaperAccess } from '@/lib/past-papers/access';
 
 /**
  * GET /api/past-papers
@@ -55,16 +56,18 @@ export async function GET(req: Request) {
       prisma.pastPaper.findMany({ where: { status: 'APPROVED' }, select: { year: true }, orderBy: { year: 'desc' }, distinct: ['year'] }),
     ]);
 
-    let canDownload = false;
-    if (session.user.role === 'STUDENT') {
-      const access = await featureGating.checkAccess(session.user.id, 'past_paper:download');
-      canDownload = access.hasAccess;
-    }
+    const access = await getPastPaperAccess(session.user.id, session.user.role);
+    const papersWithAccess = papers.map((paper) => ({
+      ...paper,
+      canView: access.canView,
+      canDownload: access.canDownload,
+    }));
 
     return NextResponse.json({
       success: true,
-      data: papers,
-      canDownload,
+      data: papersWithAccess,
+      canView: access.canView,
+      canDownload: access.canDownload,
       filters: {
         examBoards: boards.map(b => b.examBoard).filter(Boolean),
         subjects: subjects.map(s => s.subject).filter(Boolean),

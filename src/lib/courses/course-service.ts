@@ -3,6 +3,7 @@ import { AppError, NotFoundError, ValidationError, PaymentError } from '@/lib/ut
 import { CourseStatus as ContentStatus, ContentType, QuestionType } from '@/hooks/types/course';
 import { featureGating } from '@/lib/billing/feature-gating';
 import { PaymentService } from '@/lib/payments/payment-service';
+import { abandonStalePendings } from '@/lib/courses/payment-status';
 import { PaymentMethod } from '@/hooks/types/subscription';
 
 const publicInstructorUser = { id: true, fullName: true, avatar: true } as const;
@@ -640,6 +641,9 @@ export class CourseService {
       if (!student) {
         throw new AppError('Student profile not found', 'NOT_FOUND', 404);
       }
+
+      // Abandon any stale/abandoned pending payment so it can't block re-enrolment
+      await abandonStalePendings(student.userId, courseId);
 
       // Check for pending payment
       const pendingPayment = await prisma.transaction.findFirst({

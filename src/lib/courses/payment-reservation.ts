@@ -1,12 +1,16 @@
 import { Prisma } from '@prisma/client';
 import prisma from '@/lib/utils/prisma';
 import { AppError } from '@/lib/utils/errors';
+import { abandonStalePendings } from '@/lib/courses/payment-status';
 
 export async function reserveCoursePayment(
   userId: string,
   courseId: string,
   data: Prisma.TransactionUncheckedCreateInput,
 ) {
+  // Abandon any stale/abandoned pending payment so it can't block a new one
+  await abandonStalePendings(userId, courseId);
+
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${userId}), hashtext(${courseId}))`;
     const [course, student] = await Promise.all([
